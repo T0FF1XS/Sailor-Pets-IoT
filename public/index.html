@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sailor Pets · Stockroom Monitor</title>
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=DM+Sans:wght@400;500;700&family=JetBrains+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="assets/bootstrap5/css/bootstrap.min.css">
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/bootstrap5/js/bootstrap.bundle.min.js"></script>
+<script src="assets/chart.umd.min.js"></script>
+<style>
+  .i { width: 1em; height: 1em; vertical-align: -.14em; flex: none; }
+  .icon-box .i { width: 1.25rem; height: 1.25rem; }
+  .nav-zone { flex: 1 1 0; }
+  .navbar .nav-pills .nav-link { padding: .5rem 1.4rem; }
+  .room-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); }
+  .readings { min-width: 640px; } .readings th, .readings td { white-space: nowrap; padding: .7rem .9rem; }
+  .readings th:first-child, .readings td:first-child { padding-left: 1.1rem; } .readings th:last-child, .readings td:last-child { padding-right: 1.1rem; }
+  @media (max-width: 991.98px) { .nav-zone { flex: 0 0 auto; } .navbar .nav-pills .nav-link { padding: .45rem .5rem; } }
+  @media (max-width: 575.98px) {
+    .stat .card-body { padding: .8rem; gap: .65rem !important; } .stat .icon-box { width: 38px; height: 38px; }
+    .stat .brand { font-size: 1.2rem !important; } .big { font-size: 2.2rem; }
+  }
+  .card .table th:first-child, .card .table td:first-child { padding-left: 1.1rem; }
+  .card .table th:last-child, .card .table td:last-child { padding-right: 1.1rem; }
+  .btn-outline-primary { --bs-btn-color: #166B4B; --bs-btn-border-color: #166B4B; --bs-btn-hover-bg: #166B4B; --bs-btn-hover-border-color: #166B4B; --bs-btn-hover-color: #fff;
+    --bs-btn-active-bg: #166B4B; --bs-btn-active-border-color: #166B4B; --bs-btn-active-color: #fff; --bs-btn-focus-shadow-rgb: 22, 107, 75; }
+  .btn-check:checked + .btn-outline-primary { background: #166B4B; border-color: #166B4B; color: #fff; }
+  .pir-row { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; margin-top: 1rem; padding-top: .9rem; border-top: 1px dashed var(--bs-border-color); }
+  .pir-row a { color: #166B4B; font-weight: 700; }
+  .pir-row .btn { font-weight: 700; padding: .25rem .7rem; }
+  .temp { color: #E07C34; } .hum { color: #1E5AAA; }
+  .big { font: 800 2.6rem/1 'Bricolage Grotesque', sans-serif; letter-spacing: -.03em; }
+  .big small { font-size: 1rem; font-weight: 600; color: var(--bs-secondary-color); letter-spacing: 0; }
+  .track { height: 8px; border-radius: 8px; background: #E4E9E0; overflow: hidden; }
+  .track > i { display: block; height: 100%; border-radius: 8px; transition: width .6s ease; }
+  .room-card { border-top: 5px solid var(--st, #C9D2C9); transition: transform .15s; }
+  .room-card:hover { transform: translateY(-2px); }
+  .st-ok { --st: #28AA5F; } .st-warning { --st: #E2A01E; } .st-danger { --st: #CC3E34; }
+  .st-offline, .st-nodata { --st: #9AA7A0; }
+  .pill { font: 500 10.5px 'JetBrains Mono', monospace; letter-spacing: .06em; text-transform: uppercase; padding: .35rem .7rem; border-radius: 50rem; color: #fff; white-space: nowrap; }
+  .pill.ok { background: #28AA5F; } .pill.warning { background: #E2A01E; color: #14241F; }
+  .pill.danger { background: #CC3E34; } .pill.offline, .pill.nodata { background: #8A978F; }
+  .pulse { width: 9px; height: 9px; border-radius: 50%; background: #28AA5F; display: inline-block; animation: pulse 2s infinite; }
+  .pulse.bad { background: #CC3E34; animation: none; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(40,170,95,.5); } 100% { box-shadow: 0 0 0 9px rgba(40,170,95,0); } }
+  .alert-bar { background: #CC3E34; color: #fff; border-radius: 1.25rem; animation: blink 1s infinite alternate; }
+  @keyframes blink { to { background: #8C1E1E; } }
+  .login-wrap { min-height: 100vh; display: grid; place-items: center; background: linear-gradient(160deg, var(--mint), #EEF2EA 70%); }
+  .stat .icon-box { width: 46px; height: 46px; font-size: 1.3rem; }
+  @media (prefers-reduced-motion: reduce) { .pulse, .alert-bar { animation: none; } }
+</style>
+</head>
+<body class="staff">
+
+<!-- LOGIN -->
+<div id="login" class="login-wrap d-none">
+  <div class="card shadow-sm border-0" style="width:min(92vw,400px)">
+    <div class="card-body p-4">
+      <div class="text-center mb-3">
+        <img src="assets/logo.png" alt="Sailor's Pet Supplies" class="d-block mx-auto mb-1" style="width:150px;height:auto">
+        <small class="mono text-secondary">Stockroom Monitor</small>
+      </div>
+      <h1 class="h4 mb-3">Staff Login</h1>
+      <form id="loginForm">
+        <div class="mb-3"><label class="form-label">Email</label><input type="email" name="email" class="form-control" required autocomplete="username"></div>
+        <div class="mb-3"><label class="form-label">Password</label><input type="password" name="password" class="form-control" required autocomplete="current-password"></div>
+        <div id="loginErr" class="alert alert-danger rounded-4 py-2 d-none"></div>
+        <button class="btn btn-primary w-100">Login</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app" class="d-none">
+  <nav class="navbar sticky-top bg-body bg-opacity-90 border-bottom">
+    <div class="container d-flex flex-wrap align-items-center gap-2">
+      <a class="navbar-brand m-0 d-flex align-items-center gap-2 nav-zone" href="#/sensors">
+        <img src="assets/logo.png" alt="Sailor's Pet Supplies" width="52" height="52" style="object-fit:contain">
+        <span class="lh-1"><b class="brand d-block fs-6 text-brand">SAILOR PETS</b><small class="mono text-secondary">Stockroom Monitor</small></span>
+      </a>
+      <ul class="nav nav-pills nav-fill flex-nowrap order-5 order-lg-0 col-12 col-lg-auto justify-content-center">
+        <li class="nav-item"><a class="nav-link rounded-pill fw-bold" data-nav="sensors" href="#/sensors">Sensors</a></li>
+        <li class="nav-item"><a class="nav-link rounded-pill fw-bold" data-nav="history" href="#/history">History</a></li>
+        <li class="nav-item"><a class="nav-link rounded-pill fw-bold" data-nav="rooms" href="#/rooms">Rooms</a></li>
+        <li class="nav-item"><a class="nav-link rounded-pill fw-bold" data-nav="settings" href="#/settings">Settings</a></li>
+      </ul>
+      <div class="nav-zone d-flex align-items-center justify-content-end gap-3 ms-auto"><span class="small text-secondary d-none d-lg-inline" id="who"></span>
+      <button class="btn btn-outline-dark btn-sm d-inline-flex align-items-center gap-1" id="logout"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></svg> Logout</button></div>
+    </div>
+  </nav>
+  <main class="container pb-5 pt-4" id="view"></main>
+</div>
+
+<div class="modal fade" id="schedModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content rounded-4 border-0">
+  <div class="modal-header border-0 pb-0"><div><h2 class="h5 mb-0">Motion sensor schedule</h2><small class="text-secondary" id="schedTitle"></small></div><button class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+  <div class="modal-body">
+    <p class="small text-secondary">The PIR sensor is active only during this window. Overnight windows work too (22:00 → 06:00). Times are Philippine time.</p>
+    <div class="row g-3 mb-3">
+      <div class="col-6"><label class="form-label">Turn on at</label><input type="time" id="sStart" class="form-control" value="22:00"></div>
+      <div class="col-6"><label class="form-label">Turn off at</label><input type="time" id="sEnd" class="form-control" value="06:00"></div>
+    </div>
+    <label class="form-label">Repeat on</label>
+    <div id="schedDays" class="d-flex flex-wrap gap-2"></div>
+    <div id="schedErr" class="alert alert-danger rounded-4 py-2 mt-3 mb-0 d-none"></div>
+  </div>
+  <div class="modal-footer border-0 pt-0"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" id="schedSave">Save schedule</button></div>
+</div></div></div>
+
+<div class="toast-container position-fixed bottom-0 end-0 p-3"><div id="toast" class="toast text-bg-dark rounded-4"><div class="toast-body" id="toastMsg"></div></div></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const STATUS = { ok: 'OK', warning: 'Warning', danger: 'Danger', offline: 'Offline', nodata: 'No data' };
+
+// ---------- SVG icons (24px line icons, inherit text color) ----------
+const ICONS = {
+  thermometer: '<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>',
+  droplet: '<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>',
+  wind: '<path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  motion: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+  warehouse: '<path d="M22 8.35V20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.35a2 2 0 0 1 1.26-1.85l8-3.2a2 2 0 0 1 1.48 0l8 3.2A2 2 0 0 1 22 8.35Z"/><path d="M6 18h12M6 14h12"/><rect width="12" height="12" x="6" y="10"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  bellOff: '<path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="m2 2 20 20"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+  alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>',
+  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  cpu: '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>',
+  edit: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+};
+const ic = (name, cls = '') =>
+  `<svg class="i ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+let data = null, timer = null, filter = '', editing = null;
+
+async function api(path, opts = {}) {
+  const res = await fetch('/api/' + path, {
+    credentials: 'same-origin',
+    ...opts,
+    headers: { 'content-type': 'application/json' },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const out = await res.json().catch(() => ({ ok: false, error: 'Bad response' }));
+  if (res.status === 401 && path !== 'login') { showLogin(); throw new Error('Not logged in'); }
+  if (!out.ok) throw new Error(out.error || 'Request failed');
+  return out;
+}
+function toast(msg) { $('#toastMsg').textContent = msg; bootstrap.Toast.getOrCreateInstance($('#toast'), { delay: 2800 }).show(); }
+
+const fmt = (iso) => iso ? new Date(iso).toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '—';
+function ago(iso) {
+  if (!iso) return 'never';
+  const s = Math.max(0, (Date.now() - new Date(iso)) / 1000);
+  if (s < 60) return Math.round(s) + 's ago';
+  if (s < 3600) return Math.round(s / 60) + ' min ago';
+  if (s < 86400) return Math.round(s / 3600) + ' h ago';
+  return Math.round(s / 86400) + ' d ago';
+}
+const fmtShort = (iso) => {
+  const o = { timeZone: 'Asia/Manila' }, d = new Date(iso);
+  const today = d.toLocaleDateString('en-PH', o) === new Date().toLocaleDateString('en-PH', o);
+  const t = d.toLocaleTimeString('en-PH', { ...o, hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  return today ? t : d.toLocaleDateString('en-PH', { ...o, month: 'short', day: 'numeric' }) + ', ' + t;
+};
+const val = (v, d = 1) => (v == null ? '--' : Number(v).toFixed(d));
+
+// ---------- auth ----------
+function showLogin() { clearInterval(timer); $('#app').classList.add('d-none'); $('#login').classList.remove('d-none'); }
+function showApp(email) { $('#login').classList.add('d-none'); $('#app').classList.remove('d-none'); $('#who').textContent = email || ''; route(); }
+$('#loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  $('#loginErr').classList.add('d-none');
+  try { await api('login', { method: 'POST', body: f }); const me = await api('me'); showApp(me.email); }
+  catch (err) { $('#loginErr').textContent = err.message; $('#loginErr').classList.remove('d-none'); }
+});
+$('#logout').addEventListener('click', async () => { await fetch('/api/logout', { method: 'POST' }); showLogin(); });
+
+// ---------- sensors page ----------
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const dayLabel = (d) => { const a = String(d).split(',').sort().join(','); return a === '0,1,2,3,4,5,6' ? 'Every day' : a === '1,2,3,4,5' ? 'Mon–Fri' : a === '0,6' ? 'Weekends' : a.split(',').map((x) => DAY_NAMES[x]).join(' ') ; };
+function pirRow(r) {
+  const sub = r.pir_mode === 'on' ? 'Always on' : r.pir_mode === 'off' ? 'Turned off'
+    : `${r.pir_start}–${r.pir_end} · ${dayLabel(r.pir_days)} <a href="#" data-sched="${r.room_id}">Edit</a>`;
+  const b = (m, label) => `<button class="btn btn-sm ${r.pir_mode === m ? 'btn-primary' : 'btn-outline-primary'}" data-pir="${m}" data-room="${r.room_id}" aria-pressed="${r.pir_mode === m}">${label}</button>`;
+  return `<div class="pir-row"><div>
+    <div class="mono text-secondary">${ic('motion')} Motion sensor · <b class="${r.pir_active ? 'text-brand' : ''}">${r.pir_active ? 'Active' : 'Paused'}</b></div>
+    <small class="text-secondary">${sub}</small></div>
+    <div class="btn-group" role="group" aria-label="Motion sensor mode">${b('on', 'On')}${b('schedule', 'Schedule')}${b('off', 'Off')}</div></div>`;
+}
+function muteRow(r) {
+  const left = r.muted ? Math.max(1, Math.ceil((new Date(r.muted_until) - new Date(data.now)) / 60000)) : 0;
+  return `<div class="pir-row"><div>
+    <div class="mono text-secondary">${ic(r.muted ? 'bellOff' : 'bell')} Buzzer alarm · <b class="${r.muted ? 'text-danger' : 'text-brand'}">${r.muted ? 'Muted' : 'Active'}</b></div>
+    <small class="text-secondary">${r.muted ? `Sounds again in ${left} min` : 'Gas, heat, humidity and motion alarms'}</small></div>
+    <button class="btn btn-sm ${r.muted ? 'btn-primary' : 'btn-outline-primary'}" data-mute="${r.muted ? 0 : 1}" data-room="${r.room_id}">${r.muted ? 'Unmute' : `Mute ${data.limits.mute} min`}</button></div>`;
+}
+function roomCard(r) {
+  const t = r.temperature, h = r.humidity, rise = Math.max(r.gas_rise ?? 0, 0);
+  const gasPct = Math.min(rise / 250 * 100, 100);
+  const gasCol = r.gas_status === 'DANGER' ? '#CC3E34' : r.gas_status === 'WARNING' ? '#E2A01E' : '#28AA5F';
+  const stale = r.status === 'offline' || r.status === 'nodata';
+  return `
+  <div><div class="card shadow-sm h-100 room-card st-${r.status}"><div class="card-body">
+    <div class="d-flex justify-content-between align-items-start mb-3">
+      <div><h2 class="h5 mb-0">${esc(r.room_name)}</h2><small class="text-secondary">${esc(r.location || 'No location')}</small></div>
+      <span class="pill ${r.status}">${STATUS[r.status]}</span>
+    </div>
+    <div class="row g-3 mb-3 ${stale ? 'opacity-50' : ''}">
+      <div class="col-6"><div class="mono text-secondary mb-1">${ic('thermometer','temp')} Temperature</div>
+        <div class="big temp">${val(t)}<small> °C</small></div>
+        <div class="track mt-2"><i style="width:${Math.min(Math.max(t / 50 * 100, 0), 100)}%;background:#E07C34"></i></div></div>
+      <div class="col-6"><div class="mono text-secondary mb-1">${ic('droplet','hum')} Humidity</div>
+        <div class="big hum">${val(h, 0)}<small> %</small></div>
+        <div class="track mt-2"><i style="width:${Math.min(Math.max(h, 0), 100)}%;background:#1E5AAA"></i></div></div>
+    </div>
+    <div class="${stale ? 'opacity-50' : ''}">
+      <div class="d-flex justify-content-between mono text-secondary mb-1">
+        <span>${ic('wind')} Air quality · ${esc(r.gas_status || '--')}</span><span>+${rise} · ADC ${r.gas_raw ?? '--'}</span></div>
+      <div class="track"><i style="width:${gasPct}%;background:${gasCol}"></i></div>
+    </div>
+    ${pirRow(r)}
+    ${muteRow(r)}
+  </div>
+  <div class="card-footer bg-transparent d-flex justify-content-between small text-secondary">
+    <span>${ic('clock')} ${ago(r.logged_at)}</span>
+    <span>${!r.pir_active ? `${ic('motion')} PIR paused` : r.motion ? `<b class="text-brand">${ic('motion')} Motion</b>` : `${ic('motion')} No motion`}</span>
+  </div></div></div>`;
+}
+
+function renderSensors() {
+  const d = data, rooms = d.rooms;
+  const danger = rooms.filter((r) => r.status === 'danger'), warn = rooms.filter((r) => r.status === 'warning');
+  const online = rooms.filter((r) => !['offline', 'nodata'].includes(r.status));
+  const avg = (k) => { const v = online.map((r) => r[k]).filter((x) => x != null); return v.length ? (v.reduce((a, b) => a + Number(b), 0) / v.length) : null; };
+  const logs = d.logs.filter((l) => !filter || String(l.room_id) === filter);
+  $('#view').innerHTML = `
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div><h1 class="h3 mb-0">Sensors</h1><small class="text-secondary">Temperature, humidity and air quality of every stockroom</small></div>
+    <div class="d-flex align-items-center gap-2 small text-secondary">
+      <span class="pulse ${danger.length ? 'bad' : ''}"></span> Live · updated ${fmt(d.now)}
+      <button class="btn btn-outline-dark btn-sm" id="refresh" aria-label="Refresh">${ic('refresh')}</button>
+    </div>
+  </div>
+  ${danger.length ? `<div class="alert-bar p-3 mb-3 d-flex align-items-center gap-3">${ic('alert','fs-2')}
+    <div><b class="brand fs-5">ALERT: SMOKE / GAS DETECTED</b><div class="small">${danger.map((r) => esc(r.room_name)).join(', ')} — check the stockroom now.</div></div></div>` : ''}
+  <div class="row g-3 mb-4">
+    ${[['warehouse', 'tone-0', 'Rooms online', `${online.length} / ${rooms.length}`],
+       ['thermometer', 'tone-2', 'Avg temperature', avg('temperature') == null ? '--' : avg('temperature').toFixed(1) + ' °C'],
+       ['droplet', 'tone-1', 'Avg humidity', avg('humidity') == null ? '--' : avg('humidity').toFixed(0) + ' %'],
+       ['bell', danger.length ? 'bg-danger text-white' : 'tone-0', 'Active alerts', danger.length + warn.length]]
+      .map(([icn, tone, label, v]) => `<div class="col-6 col-lg-3"><div class="card shadow-sm stat"><div class="card-body d-flex align-items-center gap-3">
+        <span class="icon-box rounded-3 d-flex align-items-center justify-content-center ${tone}">${ic(icn)}</span>
+        <div><div class="mono text-secondary">${label}</div><div class="brand fs-4 fw-bold lh-1">${v}</div></div></div></div></div>`).join('')}
+  </div>
+  <div class="room-grid mb-4">
+    ${rooms.map(roomCard).join('') || '<div class="alert alert-secondary mb-0">No rooms yet. Add one in the Rooms tab.</div>'}
+  </div>
+  <div class="card shadow-sm">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <span>Recent Readings</span>
+      <select id="roomFilter" class="form-select form-select-sm w-auto">
+        <option value="">All rooms</option>${rooms.map((r) => `<option value="${r.room_id}" ${filter == r.room_id ? 'selected' : ''}>${esc(r.room_name)}</option>`).join('')}
+      </select>
+    </div>
+    <div class="table-responsive"><table class="table table-striped align-middle mb-0 readings">
+      <thead class="table-light"><tr><th>Time</th><th>Room</th><th>Temp</th><th>Humidity</th><th>Gas rise</th><th class="text-center">Motion</th><th class="text-end">Status</th></tr></thead>
+      <tbody>${logs.map((l) => `<tr><td class="text-nowrap">${fmtShort(l.logged_at)}</td><td>${esc(l.room_name)}</td>
+        <td>${val(l.temperature)} °C</td><td>${val(l.humidity, 0)} %</td>
+        <td>${l.gas_rise == null ? '--' : '+' + l.gas_rise} <small class="text-secondary">${esc(l.gas_status || '')}</small></td>
+        <td class="text-center">${l.motion ? ic('motion','text-brand') : '<span class="text-secondary">–</span>'}</td>
+        <td class="text-end"><span class="pill ${l.status}">${STATUS[l.status]}</span></td></tr>`).join('')
+        || '<tr><td colspan="7" class="text-center text-muted">No readings yet.</td></tr>'}</tbody>
+    </table></div>
+  </div>
+  <p class="small text-secondary mt-3 mb-0">Warning above ${d.limits.temp} °C or ${d.limits.hum}% humidity. Rooms with no reading for ${d.limits.offline} minutes show as Offline. Refreshes every 30 seconds.</p>`;
+  $('#refresh').onclick = () => loadSensors(true);
+  document.querySelectorAll('[data-pir]').forEach((b) => b.onclick = () => b.dataset.pir === 'schedule' ? openSched(b.dataset.room) : setPir(b.dataset.room, { mode: b.dataset.pir }));
+  document.querySelectorAll('[data-sched]').forEach((a) => a.onclick = (e) => { e.preventDefault(); openSched(a.dataset.sched); });
+  document.querySelectorAll('[data-mute]').forEach((b) => b.onclick = () => setMute(b.dataset.room, b.dataset.mute === '1'));
+  $('#roomFilter').onchange = (e) => { filter = e.target.value; renderSensors(); };
+}
+
+async function setMute(id, muted) {
+  try { await api(`rooms/${id}/mute`, { method: 'PUT', body: { muted } }); await loadSensors(); toast(muted ? `Buzzer muted for ${data.limits.mute} minutes` : 'Buzzer unmuted'); }
+  catch (e) { toast(e.message); }
+}
+
+async function setPir(id, body) {
+  try { await api(`rooms/${id}/pir`, { method: 'PUT', body }); await loadSensors(); toast('Motion sensor updated'); return true; }
+  catch (e) { toast(e.message); return false; }
+}
+let schedRoom = null;
+const schedModal = () => bootstrap.Modal.getOrCreateInstance($('#schedModal'));
+$('#schedDays').innerHTML = [1, 2, 3, 4, 5, 6, 0].map((d) => `<input type="checkbox" class="btn-check" id="day${d}" value="${d}"><label class="btn btn-outline-primary btn-sm rounded-pill px-3" for="day${d}">${DAY_NAMES[d]}</label>`).join('');
+function openSched(id) {
+  const r = data.rooms.find((x) => x.room_id == id); schedRoom = id;
+  $('#schedTitle').textContent = r.room_name; $('#schedErr').classList.add('d-none');
+  $('#sStart').value = r.pir_start; $('#sEnd').value = r.pir_end;
+  const on = String(r.pir_days).split(',');
+  document.querySelectorAll('#schedDays input').forEach((i) => i.checked = on.includes(i.value));
+  schedModal().show();
+}
+$('#schedSave').onclick = async () => {
+  const days = [...document.querySelectorAll('#schedDays input:checked')].map((i) => i.value);
+  if (!days.length) { $('#schedErr').textContent = 'Pick at least one day'; $('#schedErr').classList.remove('d-none'); return; }
+  if (await setPir(schedRoom, { mode: 'schedule', start: $('#sStart').value, end: $('#sEnd').value, days })) schedModal().hide();
+};
+
+async function loadSensors(manual) {
+  try { data = await api('sensors'); if (currentPage() !== 'sensors') return; renderSensors(); if (manual) toast('Refreshed'); }
+  catch (e) { if (e.message !== 'Not logged in') toast(e.message); }
+}
+
+// ---------- history page ----------
+const hist = { room: '', range: '24h' };
+let chart = null;
+const RANGE_INFO = { '6h': { label: '6 hours', ms: 6 * 36e5, step: 5 * 6e4 }, '24h': { label: '24 hours', ms: 24 * 36e5, step: 15 * 6e4 }, '7d': { label: '7 days', ms: 7 * 864e5, step: 36e5 } };
+
+async function renderHistory() {
+  if (!data) data = await api('sensors');
+  const rooms = data.rooms;
+  if (!rooms.length) { $('#view').innerHTML = '<h1 class="h3 mb-3">History</h1><div class="alert alert-secondary">No rooms yet. Add one in the Rooms tab.</div>'; return; }
+  if (!rooms.some((r) => r.room_id == hist.room)) hist.room = rooms[0].room_id;
+  $('#view').innerHTML = `
+  <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
+    <div><h1 class="h3 mb-0">History</h1><small class="text-secondary">Average temperature and humidity over time</small></div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <select id="hRoom" class="form-select form-select-sm w-auto">${rooms.map((r) => `<option value="${r.room_id}" ${hist.room == r.room_id ? 'selected' : ''}>${esc(r.room_name)}</option>`).join('')}</select>
+      <div class="btn-group" role="group" aria-label="Time range">${Object.entries(RANGE_INFO).map(([k, v]) =>
+        `<button class="btn btn-sm ${hist.range === k ? 'btn-primary' : 'btn-outline-primary'}" data-range="${k}" aria-pressed="${hist.range === k}">${k}</button>`).join('')}</div>
+    </div>
+  </div>
+  <div class="row g-3 mb-3" id="hStats"></div>
+  <div class="card shadow-sm mb-3"><div class="card-body">
+    <div style="position:relative;height:340px"><canvas id="hChart" role="img" aria-label="Temperature and humidity chart"></canvas></div>
+    <div id="hEmpty" class="text-center text-secondary py-5 d-none">No readings in the last ${RANGE_INFO[hist.range].label}.</div>
+  </div></div>
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <button class="btn btn-outline-dark btn-sm d-inline-flex align-items-center gap-1" id="csvRoom">${ic('download')} Download CSV · this room</button>
+    <button class="btn btn-outline-dark btn-sm d-inline-flex align-items-center gap-1" id="csvAll">${ic('download')} All rooms</button>
+    <small class="text-secondary">Last ${RANGE_INFO[hist.range].label}, every reading, Philippine time</small>
+  </div>`;
+  $('#hRoom').onchange = (e) => { hist.room = e.target.value; renderHistory(); };
+  document.querySelectorAll('[data-range]').forEach((b) => b.onclick = () => { hist.range = b.dataset.range; renderHistory(); });
+  $('#csvRoom').onclick = () => downloadCsv(hist.room);
+  $('#csvAll').onclick = () => downloadCsv('all');
+  try { drawHistory(await api(`history?room=${hist.room}&range=${hist.range}`)); }
+  catch (e) { toast(e.message); }
+}
+
+function drawHistory(h) {
+  const info = RANGE_INFO[hist.range], sm = h.summary, d = data.limits;
+  const range = (lo, hi, unit) => lo == null ? '--' : `${lo}–${hi} ${unit}`;
+  $('#hStats').innerHTML = [
+    ['thermometer', 'tone-2', 'Temperature', range(sm.tmin, sm.tmax, '°C'), sm.tavg == null ? '' : `avg ${sm.tavg} °C`],
+    ['droplet', 'tone-1', 'Humidity', range(sm.hmin, sm.hmax, '%'), sm.havg == null ? '' : `avg ${sm.havg} %`],
+    ['wind', 'tone-0', 'Peak gas rise', sm.gas_peak == null ? '--' : '+' + sm.gas_peak, ''],
+    ['cpu', 'tone-0', 'Readings', sm.readings, ''],
+  ].map(([icn, tone, label, v, sub]) => `<div class="col-6 col-lg-3"><div class="card shadow-sm stat"><div class="card-body d-flex align-items-center gap-3">
+    <span class="icon-box rounded-3 d-flex align-items-center justify-content-center ${tone}">${ic(icn)}</span>
+    <div><div class="mono text-secondary">${label}</div><div class="brand fs-5 fw-bold lh-1">${v}</div><small class="text-secondary">${sub}</small></div></div></div></div>`).join('');
+
+  chart?.destroy();
+  $('#hEmpty').classList.toggle('d-none', h.points.length > 0);
+  if (!h.points.length) return;
+
+  // one slot per bucket, so a gap in the line shows when the sensor was offline
+  const byTime = new Map(h.points.map((p) => [new Date(p.t).getTime(), p]));
+  const end = Math.floor(new Date(h.now) / info.step) * info.step, slots = [];
+  for (let t = end - info.ms + info.step; t <= end; t += info.step) slots.push(t);
+  const label = (t) => new Date(t).toLocaleString('en-PH', { timeZone: 'Asia/Manila',
+    ...(hist.range === '7d' ? { month: 'short', day: 'numeric', hour: 'numeric' } : { hour: 'numeric', minute: '2-digit' }) });
+  const series = (key) => slots.map((t) => byTime.get(t)?.[key] ?? null);
+  const line = (name, values, color, axis, dashed) => ({ label: name, data: values, borderColor: color, backgroundColor: color, yAxisID: axis,
+    borderWidth: dashed ? 1.5 : 2.5, borderDash: dashed ? [6, 5] : [], pointRadius: 0, pointHoverRadius: 4, tension: .3, spanGaps: false });
+
+  chart = new Chart($('#hChart'), {
+    type: 'line',
+    data: { labels: slots.map(label), datasets: [
+      line('Temperature (°C)', series('temperature'), '#E07C34', 'y'),
+      line('Humidity (%)', series('humidity'), '#1E5AAA', 'y1'),
+      line('Temp limit', slots.map(() => d.temp), '#E07C34', 'y', true),
+      line('Humidity limit', slots.map(() => d.hum), '#1E5AAA', 'y1', true),
+    ] },
+    options: {
+      responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { labels: { usePointStyle: true, boxWidth: 8 } } },
+      scales: {
+        x: { ticks: { maxTicksLimit: innerWidth < 576 ? 4 : 8, maxRotation: 0 }, grid: { display: false } },
+        y: { position: 'left', title: { display: true, text: '°C' } },
+        y1: { position: 'right', title: { display: true, text: '%' }, grid: { drawOnChartArea: false } },
+      },
+    },
+  });
+}
+
+async function downloadCsv(room) {
+  try {
+    const res = await fetch(`/api/export?room=${room}&range=${hist.range}`, { credentials: 'same-origin' });
+    if (res.status === 401) { showLogin(); return; }
+    if (!res.ok) throw new Error('Could not create the CSV');
+    const a = Object.assign(document.createElement('a'), {
+      href: URL.createObjectURL(await res.blob()),
+      download: `sailor-pets-${room === 'all' ? 'all-rooms' : 'room-' + room}-${hist.range}.csv`,
+    });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    if (res.headers.get('x-truncated')) toast('Only the newest 80,000 readings fit in one file. Pick a shorter range for the rest.');
+  } catch (e) { toast(e.message); }
+}
+
+// ---------- settings page ----------
+async function renderSettings() {
+  const { settings: v, channels: ch } = await api('settings');
+  const num = (key, label, unit, hint, step = 1) => `<div class="col-md-6"><label class="form-label">${label}</label>
+    <div class="input-group"><input type="number" name="${key}" class="form-control" value="${v[key]}" step="${step}" required><span class="input-group-text">${unit}</span></div>
+    <small class="text-secondary">${hint}</small></div>`;
+  const chan = (on, name) => `<span class="pill ${on ? 'ok' : 'nodata'} me-1">${name}: ${on ? 'connected' : 'not set up'}</span>`;
+  $('#view').innerHTML = `
+  <h1 class="h3 mb-3">Settings</h1>
+  <form id="setForm">
+    <div class="card shadow-sm mb-4"><div class="card-header">Warning limits</div><div class="card-body"><div class="row g-3">
+      ${num('temp_max', 'Temperature warning above', '°C', 'The room card turns yellow above this.', 0.5)}
+      ${num('hum_max', 'Humidity warning above', '%', 'Damp stockrooms spoil pet food and bedding.')}
+    </div></div></div>
+    <div class="card shadow-sm mb-4"><div class="card-header">Rooms and readings</div><div class="card-body"><div class="row g-3">
+      ${num('offline_min', 'Mark a room offline after', 'minutes', 'With no new reading. The ESP32 sends one every 30 seconds.')}
+      ${num('keep_days', 'Keep readings for', 'days', 'Older readings are deleted automatically.')}
+      ${num('mute_minutes', 'Mute button silences the buzzer for', 'minutes', 'It switches itself back on afterwards, so a real alarm is not silenced for good.')}
+    </div></div></div>
+    <div class="card shadow-sm mb-4"><div class="card-header">Alert messages</div><div class="card-body">
+      <p class="small text-secondary mb-2">Sent to the channels below even when nobody has the dashboard open.</p>
+      <div class="mb-3">${chan(ch.telegram, 'Telegram')}${chan(ch.email, 'Email')}</div>
+      <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" role="switch" id="alert_gas" ${v.alert_gas ? 'checked' : ''}><label class="form-check-label" for="alert_gas">Gas or smoke detected (also when it clears)</label></div>
+      <div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" role="switch" id="alert_offline" ${v.alert_offline ? 'checked' : ''}><label class="form-check-label" for="alert_offline">A room goes offline (also when it is back)</label></div>
+      <button type="button" class="btn btn-outline-dark btn-sm" id="testAlert">Send a test message</button>
+      ${ch.telegram || ch.email ? '' : '<p class="small text-secondary mt-3 mb-0">To connect a channel, add its variables in Netlify (see the README), then redeploy.</p>'}
+    </div></div>
+    <button class="btn btn-primary px-4">Save settings</button>
+  </form>`;
+  $('#setForm').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const body = Object.fromEntries(new FormData(ev.target));
+    body.alert_gas = $('#alert_gas').checked; body.alert_offline = $('#alert_offline').checked;
+    try { await api('settings', { method: 'PUT', body }); data = await api('sensors'); toast('Settings saved'); }
+    catch (err) { toast(err.message); }
+  };
+  $('#testAlert').onclick = async () => {
+    try { const r = await api('settings/test', { method: 'POST' }); toast(Object.entries(r.sent).map(([k, x]) => `${k}: ${x}`).join(' · ')); }
+    catch (err) { toast(err.message); }
+  };
+}
+
+// ---------- rooms page ----------
+async function renderRooms() {
+  if (!data) data = await api('sensors');
+  const rooms = data.rooms, e = rooms.find((r) => r.room_id === editing);
+  $('#view').innerHTML = `
+  <h1 class="h3 mb-3">Rooms</h1>
+  <div class="card shadow-sm mb-4"><div class="card-header">${e ? 'Edit Room' : 'Add Room'}</div><div class="card-body">
+    <form id="roomForm" class="row g-3">
+      <div class="col-md-5"><label class="form-label">Room name</label><input name="room_name" class="form-control" maxlength="50" required value="${esc(e?.room_name)}"></div>
+      <div class="col-md-5"><label class="form-label">Location</label><input name="location" class="form-control" maxlength="100" value="${esc(e?.location)}"></div>
+      <div class="col-md-2 d-flex align-items-end gap-2"><button class="btn btn-primary flex-fill">Save</button>${e ? '<button type="button" id="cancel" class="btn btn-outline-secondary">Cancel</button>' : ''}</div>
+    </form></div></div>
+  <div class="card shadow-sm"><div class="card-header">All Rooms</div>
+    <div class="table-responsive"><table class="table table-striped align-middle mb-0">
+      <thead class="table-light"><tr><th>ID</th><th>Name</th><th>Location</th><th>Readings</th><th>Last reading</th><th>Status</th><th></th></tr></thead>
+      <tbody>${rooms.map((r) => `<tr><td><span class="mono">#${r.room_id}</span></td><td>${esc(r.room_name)}</td><td>${esc(r.location)}</td>
+        <td>${r.readings}</td><td>${ago(r.logged_at)}</td><td><span class="pill ${r.status}">${STATUS[r.status]}</span></td>
+        <td class="text-end text-nowrap"><button class="btn btn-sm btn-outline-primary" data-edit="${r.room_id}">${ic('edit')} Edit</button>
+        <button class="btn btn-sm btn-outline-danger" data-del="${r.room_id}">${ic('trash')} Delete</button></td></tr>`).join('')
+        || '<tr><td colspan="7" class="text-center text-muted">No rooms yet.</td></tr>'}</tbody>
+    </table></div></div>
+  <div class="card shadow-sm mt-4"><div class="card-body">
+    <h2 class="h6 mb-2">${ic('cpu','text-brand')} Connect the ESP32</h2>
+    <p class="small text-secondary mb-2">POST each reading to this URL with the <b>room ID</b> from the table above and your <code>SENSOR_KEY</code>:</p>
+    <pre class="bg-light rounded-3 p-3 small mb-0" style="white-space:pre-wrap">curl -X POST ${location.origin}/api/record \\
+  -d key=YOUR_SENSOR_KEY -d room_id=1 -d temperature=27.4 -d humidity=61 \\
+  -d gas_raw=900 -d gas_rise=12 -d gas_status=GOOD -d motion=0</pre>
+    <p class="small text-secondary mt-3 mb-1">The reply tells the ESP32 whether its PIR sensor should be running right now (On / Schedule / Off on the Sensors page) and whether its buzzer is muted:</p>
+    <pre class="bg-light rounded-3 p-3 small mb-0">{"ok":true,"pir":1,"mute":0}   // pir: 1 = PIR active, 0 = paused · mute: 1 = keep the buzzer silent</pre>
+  </div></div>`;
+  $('#roomForm').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const body = Object.fromEntries(new FormData(ev.target));
+    try { await api(e ? 'rooms/' + e.room_id : 'rooms', { method: e ? 'PUT' : 'POST', body }); toast('Room saved'); editing = null; data = await api('sensors'); renderRooms(); }
+    catch (err) { toast(err.message); }
+  };
+  $('#cancel')?.addEventListener('click', () => { editing = null; renderRooms(); });
+  document.querySelectorAll('[data-edit]').forEach((b) => b.onclick = () => { editing = +b.dataset.edit; renderRooms(); scrollTo(0, 0); });
+  document.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => {
+    const r = rooms.find((x) => x.room_id == b.dataset.del);
+    if (!confirm(`Delete "${r.room_name}" and its ${r.readings} readings?`)) return;
+    try { await api('rooms/' + r.room_id, { method: 'DELETE' }); toast('Room deleted'); data = await api('sensors'); renderRooms(); }
+    catch (err) { toast(err.message); }
+  });
+}
+
+// ---------- router ----------
+const currentPage = () => ['history', 'rooms', 'settings'].find((p) => location.hash.startsWith('#/' + p)) || 'sensors';
+function route() {
+  const page = currentPage();
+  document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === page));
+  clearInterval(timer);
+  if (page === 'rooms') { renderRooms(); }
+  else if (page === 'history') { renderHistory(); }
+  else if (page === 'settings') { renderSettings().catch((e) => toast(e.message)); }
+  else { data ? renderSensors() : $('#view').innerHTML = '<div class="text-center text-secondary py-5">Loading…</div>'; loadSensors(); timer = setInterval(loadSensors, 30000); }
+}
+window.addEventListener('hashchange', () => $('#app').classList.contains('d-none') || route());
+
+(async () => {
+  try { const me = await api('me'); showApp(me.email); } catch { showLogin(); }
+})();
+</script>
+</body>
+</html>

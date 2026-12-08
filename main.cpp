@@ -9,6 +9,7 @@
 // DS18B20   : DATA->GPIO 13, VCC->3V3, GND->GND, 4.7 kOhm pull-up DATA->3V3
 //             (test sensor only: logged to Serial, display still uses the DHT11)
 // Alarm when temp > 35 C, humidity > 85%, MQ-2 DANGER, or enabled motion
+// Dashboard (cloud.h): sends readings every 30 s; its reply can pause the PIR or mute the buzzer
 #include <Arduino.h>
 #include <LovyanGFX.hpp>
 #include <DHT.h>
@@ -16,6 +17,7 @@
 #include <DallasTemperature.h>
 #include <math.h>
 #include "logo.h"
+#include "cloud.h"   // WiFi + dashboard (fill in the settings at the top of cloud.h)
 
 #if CONFIG_IDF_TARGET_ESP32S3
   #define PIN_SCK  12
@@ -493,6 +495,7 @@ void setup() {
            &fonts::DejaVu18, COL_MUTED, COL_BG, top_center, 0);
   delay(1500);
 
+  cloudBegin();   // WiFi and posting run in a background task
   showDash();
 }
 
@@ -547,6 +550,10 @@ void loop() {
       g_color = COL_WARN;
     }
     g_alert = !g_warm && g_color == COL_BAD;
+
+    // Latest values for the dashboard (a failed DHT read is sent as null)
+    cloudSet(dhtOk ? g_temp : NAN, dhtOk ? g_hum : NAN, g_raw, g_rise, g_status,
+             motionNow && cloudPirEnabled);
 
     // Alarm always wins; otherwise rotate dashboard <-> logo on the timers
     if (g_alert) {
@@ -645,8 +652,9 @@ void loop() {
   const bool humBad  = dhtOk && g_hum  > HUM_ALARM_PCT;
   const bool gasBad  = g_alert;
   const bool envBad  = tempBad || humBad || gasBad;
-  const bool beep    = pirEnabled && motionNow && (now / 250) % 2;
-  const bool wantBuzz = envBad || beep;
+  const bool beep    = pirEnabled && cloudPirEnabled && motionNow && (now / 250) % 2;
+  // Dashboard mute silences the buzzer only; the screen alert stays on
+  const bool wantBuzz = !cloudMuted && (envBad || beep);
 
   if (wantBuzz != buzzerOn) {
     buzzerOn = wantBuzz;

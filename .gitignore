@@ -1,0 +1,5 @@
+# Generated or local-only files
+cloud.zip
+**/.pio/
+**/node_modules/
+**/.netlify/

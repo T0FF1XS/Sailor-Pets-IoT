@@ -1,143 +1,119 @@
-# Sailor's Pet Supplies: Stockroom Monitor (IoT)
+# Sailor Pets Stockroom Monitor
 
-An ESP32-based monitor for the Sailor's Pet Supplies stockroom. It reads temperature, humidity, smoke/gas, and motion, shows everything on a 3.5" screen, and sounds a buzzer when something is wrong.
+An IoT monitor for the Sailor's Pet Supplies stockroom. An ESP32 reads environmental and motion sensors, displays readings locally, and reports them to a web dashboard. The dashboard stores readings in Neon Postgres and lets staff review history, configure alerts, and control selected device behavior.
 
-## Features
+## How the system works
 
-- Live **temperature** and **humidity** (DHT11)
-- **Smoke/gas** detection with GOOD, WARNING, and DANGER levels (MQ-2)
-- **Motion detection** with short beeps (PIR AM312)
-- **Buzzer alarm** for high temperature, high humidity, or gas danger
-- **Button** to turn the motion beeps on or off
-- **Blinking red alert bar** on the screen when gas is detected
-- Screen rotates between the dashboard and the shop logo
+1. The ESP32 reads temperature and humidity from a DHT11, gas levels from an MQ-2, and motion from an AM312 PIR sensor. A DS18B20 is included for serial testing; the screen and cloud readings use the DHT11.
+2. The ESP32 updates its local ILI9488 display and drives a buzzer for configured local alarms. A button can toggle motion beeps.
+3. A background Wi-Fi task sends a reading to the dashboard every 30 seconds, and sends immediately when gas first reaches `DANGER`. Failed posts are retried on a later interval.
+4. The Netlify `/api/record` function checks the sensor key and room ID, saves the reading to Neon, and responds with the room's PIR-enable and buzzer-mute states. The ESP32 uses those values for remote PIR and buzzer control.
+5. Staff sign in to the dashboard to see room status, recent readings, and history charts; download CSV data; manage rooms; set warning limits and PIR schedules; mute buzzers; and configure alert channels.
+6. A Netlify scheduled function checks for rooms that have stopped reporting and sends offline alerts. It runs every five minutes on production deploys.
 
-## Hardware
+## Main parts and wiring
 
-| Part | Purpose |
+| Component | Connection |
 |---|---|
-| ESP32 DevKit (or ESP32-S3 DevKitC-1) | Main board |
-| 3.5" ILI9488 TFT (320x480) | Dashboard display |
-| DHT11 | Temperature and humidity |
-| MQ-2 | Smoke and gas |
-| PIR AM312 | Motion |
-| Active buzzer + NPN transistor | Alarm sound |
-| Push button | Toggle motion beeps |
-| DS18B20 (optional) | Test temperature sensor, logged to Serial only |
+| ESP32 DevKit | Main controller |
+| 3.5-inch ILI9488 TFT | SPI display (320 x 480) |
+| DHT11 | Data to GPIO 4 |
+| MQ-2 | Analog output to GPIO 34 |
+| AM312 PIR | Output to GPIO 26; power from 3.3 V |
+| Active buzzer | GPIO 25 through an NPN transistor |
+| Push button | GPIO 32 to GND |
+| Optional DS18B20 | Data to GPIO 13 with a 4.7 kOhm pull-up to 3.3 V |
 
-## Wiring
+Display pins:
 
-**Screen (SPI)**
-
-| Screen pin | ESP32 DevKit | ESP32-S3 |
-|---|---|---|
+| Signal | ESP32 DevKit | ESP32-S3 DevKitC-1 |
+|---|---:|---:|
 | SCK | GPIO 18 | GPIO 12 |
 | MOSI | GPIO 23 | GPIO 11 |
 | CS | GPIO 5 | GPIO 10 |
 | DC | GPIO 27 | GPIO 14 |
-| RESET | 3V3 | 3V3 |
-| LED | 3V3 | 3V3 |
-| VCC | 5V | 5V |
-| GND | GND | GND |
+| RESET / LED | 3.3 V | 3.3 V |
+| VCC / GND | 5 V / GND | 5 V / GND |
 
-Touch pins and MISO are not used.
+Touch and MISO are unused. Check the sensor module's analog output voltage before connecting it to the ESP32: GPIO 34 must not receive more than 3.3 V.
 
-**Sensors and parts (classic ESP32 DevKit)**
+## Firmware behavior
 
-| Part | Pin |
-|---|---|
-| DHT11 data | GPIO 4 |
-| MQ-2 analog out (AO) | GPIO 34 |
-| PIR AM312 OUT | GPIO 26 (power from 3V3) |
-| Buzzer (via NPN transistor) | GPIO 25 |
-| Button | GPIO 32 to GND |
-| DS18B20 data | GPIO 13, with a 4.7 kΩ pull-up to 3V3 |
+- The screen alternates between the sensor dashboard and logo screen; a gas danger condition keeps the dashboard visible.
+- The MQ-2 warms up for 20 seconds. Its status is `WARNING` at a rise of 100 or more above the learned baseline and `DANGER` at a rise of 250 or more, or an absolute smoothed reading of 3000 or more.
+- Local continuous alarms are used for temperature above 35 C, humidity above 85%, and gas danger. Motion causes short beeps. Environmental alarms take priority.
+- Dashboard warning limits and firmware buzzer thresholds are separate settings.
 
-## How it works
+The firmware uses `main.cpp`, `cloud.h`, and `logo.h`. `main.cpp` expects `logo.h` beside it. The PlatformIO configuration is `cloud/esp32-firmware/platformio.ini`; make sure the required source files are in the PlatformIO project's `src` directory when building there.
 
-The code runs in a loop. Each cycle it:
+## Dashboard and backend
 
-1. Checks for motion.
-2. Reads the MQ-2 and compares it to a "clean air" baseline.
-3. Reads temperature and humidity every 2 seconds.
-4. Updates the screen.
-5. Checks the button.
-6. Turns the buzzer on or off.
+The dashboard app is in [`sailor-pets-monitor/`](sailor-pets-monitor/). It contains:
 
-The code uses `millis()` instead of `delay()`, so the screen, sensors, and buzzer all keep working at the same time.
+- `public/` — dashboard interface and static assets.
+- `netlify/functions/api.mjs` — login, sensor ingestion, room controls, settings, history, and CSV endpoints.
+- `netlify/functions/check-rooms.mjs` — scheduled offline-room checks.
+- `netlify/lib/` — Neon database and alert helpers.
+- `schema.sql` — optional SQL schema reference. The API also creates/updates tables on its first request.
 
-## Alarm rules
+The API accepts JSON or form submissions at `POST /api/record`. It expects a sensor key, room ID, temperature, humidity, gas readings/status, and motion value. The firmware sends JSON automatically.
 
-| Condition | Result |
-|---|---|
-| Temperature above 35 °C | Continuous buzzer |
-| Humidity above 85% | Continuous buzzer |
-| Gas rise of 250 or more (DANGER) | Continuous buzzer + red alert bar |
-| Gas rise of 100 or more (WARNING) | Status shown on screen only |
-| Motion detected (motion sensor ON) | Short beeps |
+## Configure and deploy
 
-Environmental alarms (temperature, humidity, gas) always win over motion beeps.
+### 1. Configure the ESP32
 
-## MQ-2 gas sensor
+Install VS Code with PlatformIO, open the firmware project, connect the board, and upload the firmware. Set these values in the `cloud.h` that is compiled with `main.cpp`:
 
-- **Warm-up:** the sensor waits 20 seconds after power-on before judging air quality.
-- **Baseline:** the "normal air" level adjusts slowly over time, so small changes in the surroundings do not cause false alarms.
-- **Rise:** the number on the gauge is how far the reading is above the baseline.
+- `WIFI_SSID` and `WIFI_PASS` — your Wi-Fi credentials.
+- `CLOUD_URL` — the deployed site's `/api/record` URL.
+- `SENSOR_KEY` — the same secret configured in Netlify.
+- `ROOM_ID` — the room's ID in the dashboard.
 
-## Screens
+The checked-in headers use placeholders. Set real values locally and do not commit them.
 
-- **Dashboard (5 minutes):** temperature card, humidity card, and an air quality gauge.
-- **Logo screen (30 seconds):** shop logo with small temperature, humidity, and gas status chips.
+### 2. Deploy the dashboard
 
-A gas DANGER always forces the dashboard and shows the alert bar.
+Create a Neon Postgres database, then deploy the contents of `sailor-pets-monitor/` to Netlify using Git integration or the Netlify CLI. If deploying from this combined repository, configure that folder as the Netlify base directory, or move its app files to the repository root and keep the Netlify configuration alongside them. Netlify's publish directory is `public`.
 
-## Setup
+Set these Netlify environment variables:
 
-1. Install [VS Code](https://code.visualstudio.com/) and the **PlatformIO** extension.
-2. Clone this repo and open the repo folder in VS Code.
-3. Wire the parts as shown above.
-4. Connect the ESP32 by USB.
-5. Click **Upload** in PlatformIO.
-6. Open the **Serial Monitor** at `115200` baud to see logs.
+| Variable | Required | Purpose |
+|---|---|---|
+| `DATABASE_URL` or `NETLIFY_DATABASE_URL` | Yes | Neon connection string |
+| `SESSION_SECRET` | Yes | Long, random secret for staff sessions |
+| `OWNER_EMAIL` | Yes | Staff login |
+| `OWNER_PASSWORD` | Yes | Staff login |
+| `SENSOR_KEY` | Yes | Shared secret for ESP32 readings |
+| `TEMP_MAX`, `HUMIDITY_MAX` | No | Initial warning limits; dashboard settings can change them |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | No | Telegram alerts |
+| `RESEND_API_KEY`, `ALERT_EMAIL` | No | Email alerts; comma-separate multiple recipients |
+| `ALERT_FROM` | No | Email sender; defaults to a Resend test sender |
 
-Libraries are installed automatically from `platformio.ini`:
+Create a room in the dashboard if needed. The first database setup creates a default room. Make sure the firmware's `ROOM_ID` matches the room. Use the dashboard's test-alert button to check configured notification channels. Scheduled offline alerts run only on the published production deployment.
 
-- LovyanGFX
-- DHT sensor library
-- Adafruit Unified Sensor
-- OneWire
-- DallasTemperature
+## Push to GitHub
 
-## Project structure
+The destination repository already exists and has a `main` branch. Clone it rather than running `git init` in this folder or force-pushing:
 
-```
-├── platformio.ini     # Board, settings, and libraries
-└── src/
-    ├── main.cpp       # Main program
-    └── logo.h         # Shop logo as image data
+```powershell
+git clone https://github.com/T0FF1XS/Sailor-Pets-IoT.git
+Set-Location Sailor-Pets-IoT
 ```
 
-## Settings you can change
+Copy the intended updates, including this `README.md` and `.gitignore`, into the cloned repository. For the dashboard, copy the contents of `sailor-pets-monitor/` into the location Netlify will deploy from; for firmware, keep `main.cpp`, `cloud.h`, `logo.h`, and the PlatformIO configuration together in the layout you use. The repository currently has older files, so review before replacing them.
 
-All of these are at the top of `src/main.cpp`:
+Then inspect and stage only the intended project files:
 
-| Setting | What it does |
-|---|---|
-| `TEMP_ALARM_C` / `HUM_ALARM_PCT` | Temperature and humidity alarm limits |
-| `GAS_WARN_RISE` / `GAS_DANGER_RISE` | Gas warning and danger levels |
-| `DASH_MS` / `LOGO_MS` | How long each screen is shown |
-| `TEMP_OFFSET` / `HUM_OFFSET` | Calibration for the DHT11 |
-| `BUZZER_ACTIVE` / `BUZZER_ACTIVE_LOW` | Buzzer type and polarity |
+```powershell
+git status --short
+git add README.md .gitignore main.cpp cloud.h netlify.toml package.json package-lock.json schema.sql netlify public
+git diff --cached --stat
+git commit -m "Update Sailor Pets IoT monitor"
+git push origin main
+```
 
-## Troubleshooting
+Adjust the `git add` paths if you chose a different dashboard or firmware layout. If Git says a path does not exist, stage the files that you actually copied instead. Do not stage `.pio`, `node_modules`, `.netlify`, or `cloud.zip`.
 
-- **Screen is upside down:** change `tft.setRotation(1)` to `3`.
-- **Red and blue colors are swapped:** set `cfg.rgb_order = true`.
-- **Screen shows "NO DHT":** check the DHT11 wiring.
-- **DS18B20 not found:** check power, the data wire, and the 4.7 kΩ pull-up. The Serial Monitor shows a pin scan on startup.
-- **Gas reads high right after power-on:** wait for the 20-second warm-up.
+## Credentials and repository hygiene
 
-## Notes
-
-- This project is **standalone**. It does not use WiFi and does not send data to the website or database yet.
-- The DS18B20 is only for testing. The screen uses the DHT11 values.
+Wi-Fi credentials and a sensor key had been stored directly in local firmware-header copies; those copies now contain placeholders. Rotate the previously used Wi-Fi password and sensor key before deploying or pushing, then set the replacement sensor key in both the ESP32 configuration and Netlify. Never commit database URLs, login passwords, session secrets, API tokens, or real Wi-Fi credentials. The firmware currently uses `WiFiClientSecure::setInsecure()`, which skips TLS certificate validation; use certificate validation for a security-hardened deployment.
